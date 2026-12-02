@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="planservice_proposta_view_list" model="ir.ui.view">
+        <field name="name">planservice.proposta.list</field>
+        <field name="model">planservice.proposta</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name" />
+                <field name="revision" />
+                <field name="date" />
+                <field name="partner_id" />
+                <field name="amount_total" />
+                <field name="state" widget="badge" />
+            </list>
+        </field>
+    </record>
+
+    <record id="planservice_proposta_view_form" model="ir.ui.view">
+        <field name="name">planservice.proposta.form</field>
+        <field name="model">planservice.proposta</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <field
+                        name="state"
+                        widget="statusbar"
+                        statusbar_visible="draft,sent,approved,refused"
+                    />
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Número da proposta" />
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Cliente">
+                            <field name="partner_id" />
+                            <field name="client_contact" />
+                            <field name="client_unit" />
+                            <field name="contract_reference" />
+                            <field name="sap_order_code" />
+                        </group>
+                        <group string="Proposta">
+                            <field name="revision" />
+                            <field name="date" />
+                            <field name="signer" />
+                            <field name="currency_id" invisible="1" />
+                        </group>
+                    </group>
+                    <group string="Objetivo e escopo">
+                        <field name="objective" nolabel="1" />
+                    </group>
+                    <group string="Honorários">
+                        <field name="line_ids" nolabel="1">
+                            <list editable="bottom">
+                                <field name="sequence" widget="handle" />
+                                <field name="item_code" />
+                                <field name="kind" />
+                                <field name="visits" />
+                                <field name="amount" sum="Total" />
+                                <field name="currency_id" column_invisible="1" />
+                            </list>
+                        </field>
+                        <group>
+                            <field name="amount_total" />
+                            <field name="reimbursable_estimate" />
+                        </group>
+                    </group>
+                </sheet>
+                <chatter />
+            </form>
+        </field>
+    </record>
+
+    <record id="planservice_proposta_action" model="ir.actions.act_window">
+        <field name="name">Propostas</field>
+        <field name="res_model">planservice.proposta</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="planservice_proposta_menu_root" name="Propostas" sequence="90" />
+    <menuitem
+        id="planservice_proposta_menu"
+        name="Propostas"
+        parent="planservice_proposta_menu_root"
+        action="planservice_proposta_action"
+        sequence="10"
+    />
+</odoo>
