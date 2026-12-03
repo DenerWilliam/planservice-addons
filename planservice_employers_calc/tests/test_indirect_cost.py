@@ -64,6 +64,14 @@ class TestIndirectCost(TransactionCase):
         with self.assertRaisesRegex(ValidationError, "competence month is required"):
             self._indirect(month=False)
 
+    def test_write_without_month_keeps_month(self):
+        line = self._indirect(month=date(2026, 11, 1))
+        line.write({"name": "Hospedagem"})
+        self.assertEqual(line.month, date(2026, 11, 1))
+        self.assertEqual(line.name, "Hospedagem")
+        with self.assertRaisesRegex(ValidationError, "competence month is required"):
+            line.write({"month": False})
+
     # 1.3 - acesso restrito ao gerente de timesheet
     def test_access_denied_to_non_manager(self):
         user = self.env["res.users"].create(
