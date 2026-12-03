@@ -357,6 +357,18 @@ class TestCostDashboard(TransactionCase):
         self.assertAlmostEqual(monthly_total() - before_monthly, 2000.0)
         self.assertAlmostEqual(curve_real_end() - before_curve, 2000.0)
 
+    def test_migration_18_0_1_5_0_without_dashboard_is_noop(self):
+        """Sem o dashboard (xmlid ausente), a migração 18.0.1.5.0 não faz nada."""
+        path = file_path(
+            "planservice_employers_calc_dashboard/migrations/18.0.1.5.0/"
+            "post-migration.py"
+        )
+        spec = importlib.util.spec_from_file_location("dashboard_post_150_none", path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        self.dashboard.unlink()
+        migration.migrate(self.env.cr, "18.0.1.4.0")
+
     def test_migration_groups_by_team_label(self):
         """A migração 18.0.1.5.0 agrupa "por colaborador" pelo team_label."""
         path = file_path(
