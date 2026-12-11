@@ -1,0 +1,59 @@
+# AI code review of the pull requests of this fork. It only comments on the PR:
+# the check stays green even when the review finds problems.
+# This workflow lives only in the fork (DenerWilliam/planservice-addons) and must
+# not be sent to the Escodoo repository.
+name: ai-code-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - "18.0*"
+    paths-ignore:
+      - "**/i18n/**"
+      - "**/README.rst"
+      - "**/static/description/index.html"
+      - "**/readme/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai-review:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get PR diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Generated or bulky files are left out: translations, READMEs,
+          # module descriptions and demo data.
+          git diff --no-color "origin/${BASE_REF}...HEAD" -- . \
+            ':(exclude)*.po' ':(exclude)*.pot' \
+            ':(exclude)*/README.rst' ':(exclude)*/readme/*' \
+            ':(exclude)*/static/description/*' ':(exclude)*/demo/*' \
+            > pr_diff.txt
+          wc -c pr_diff.txt
+      - name: Install dependencies
+        run: pip install google-genai
+      - name: Review with Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python .github/scripts/ai_code_review.py
