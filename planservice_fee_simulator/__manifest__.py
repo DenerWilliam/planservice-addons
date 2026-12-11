@@ -21,5 +21,10 @@
     "demo": [
         "demo/planservice_fee_simulator_demo.xml",
     ],
+    "assets": {
+        "web.assets_tests": [
+            "planservice_fee_simulator/static/tests/tours/*.esm.js",
+        ],
+    },
     "installable": True,
 }
