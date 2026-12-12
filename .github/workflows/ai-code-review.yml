@@ -38,10 +38,28 @@ jobs:
       - name: Get PR diff
         env:
           BASE_REF: ${{ github.base_ref }}
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
         run: |
+          # A push to an open PR is reviewed on its own commits (before..after).
+          # Opening or reopening the PR, or a force-push that rewrites the
+          # history (e.g. the squash before going to Escodoo), gets the full diff.
+          if [ "$ACTION" = "synchronize" ] \
+            && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null \
+            && git merge-base --is-ancestor "$BEFORE" "$AFTER"; then
+            RANGE="${BEFORE}..${AFTER}"
+            SCOPE=push
+          else
+            RANGE="origin/${BASE_REF}...${AFTER}"
+            SCOPE=full
+          fi
+          echo "REVIEW_SCOPE=${SCOPE}" >> "$GITHUB_ENV"
+          echo "REVIEW_RANGE=${RANGE}" >> "$GITHUB_ENV"
+          echo "Scope: ${SCOPE} (${RANGE})"
           # Generated or bulky files are left out: translations, READMEs,
           # module descriptions and demo data.
-          git diff --no-color "origin/${BASE_REF}...HEAD" -- . \
+          git diff --no-color "$RANGE" -- . \
             ':(exclude)*.po' ':(exclude)*.pot' \
             ':(exclude)*/README.rst' ':(exclude)*/readme/*' \
             ':(exclude)*/static/description/*' ':(exclude)*/demo/*' \

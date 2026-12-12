@@ -1,8 +1,12 @@
 """AI review of a pull request diff with Gemini.
 
 Reads ``pr_diff.txt`` and the review rules in ``.github/ai-review-rules.md``,
-asks Gemini for a structured verdict and writes it in a single PR comment,
-updated on every push. It never fails the check: the review is advisory.
+asks Gemini for a structured verdict and writes it in a PR comment. It never
+fails the check: the review is advisory.
+
+``REVIEW_SCOPE`` says what the diff covers: ``full`` (the whole PR, when it is
+opened or reopened) or ``push`` (only the commits of the last push). Each scope
+keeps its own comment, updated on every new review of that scope.
 """
 
 import json
@@ -14,8 +18,11 @@ import urllib.request
 DIFF_FILE = "pr_diff.txt"
 RULES_FILE = os.path.join(".github", "ai-review-rules.md")
 MAX_DIFF_CHARS = 60000
-# Hidden marker that identifies the comment of this review, to update it.
-MARKER = "<!-- ai-code-review -->"
+# Hidden markers that identify the comment of each scope, to update it.
+MARKERS = {
+    "full": "<!-- ai-code-review -->",
+    "push": "<!-- ai-code-review:push -->",
+}
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -55,12 +62,21 @@ def read_file(path):
         return handle.read()
 
 
-def build_prompt(diff, rules, truncated):
-    note = (
-        "\nATENÇÃO: o diff foi cortado por tamanho; avalie só o que aparece.\n"
-        if truncated
-        else ""
-    )
+def get_scope():
+    scope = os.environ.get("REVIEW_SCOPE") or "full"
+    return scope if scope in MARKERS else "full"
+
+
+def build_prompt(diff, rules, truncated, scope):
+    note = ""
+    if scope == "push":
+        note += (
+            "\nATENÇÃO: este diff traz só os commits do último push de um PR já "
+            "revisado. Funções, campos e arquivos que não aparecem aqui já existem; "
+            "não aponte como problema o que pode estar fora deste diff.\n"
+        )
+    if truncated:
+        note += "\nATENÇÃO: o diff foi cortado por tamanho; avalie só o que aparece.\n"
     return f"""Você é um revisor sênior de módulos Odoo 18 no padrão da OCA.
 Revise o git diff de um pull request seguindo as regras abaixo e responda em
 português do Brasil.
@@ -82,14 +98,14 @@ importante.
 """
 
 
-def review(diff, rules, truncated):
+def review(diff, rules, truncated, scope):
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     response = client.models.generate_content(
         model=os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-        contents=build_prompt(diff, rules, truncated),
+        contents=build_prompt(diff, rules, truncated, scope),
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=RESPONSE_SCHEMA,
@@ -99,12 +115,25 @@ def review(diff, rules, truncated):
     return json.loads(response.text)
 
 
-def format_comment(result, truncated, model):
+def scope_title(scope):
+    if scope == "push":
+        return f"Revisão por IA do último push (`{short_range()}`)"
+    return "Revisão por IA"
+
+
+def short_range():
+    """The commit range of the review with abbreviated hashes."""
+    review_range = os.environ.get("REVIEW_RANGE", "")
+    start, _sep, end = review_range.partition("..")
+    return f"{start[:7]}..{end[:7]}" if end else review_range
+
+
+def format_comment(result, truncated, model, scope):
     icon = "✅" if result.get("approved") else "⚠️"
     verdict = "sem problemas relevantes" if result.get("approved") else "atenção"
     lines = [
-        MARKER,
-        f"### {icon} Revisão por IA ({verdict})",
+        MARKERS[scope],
+        f"### {icon} {scope_title(scope)} ({verdict})",
         "",
         result.get("summary", "").strip(),
         "",
@@ -141,15 +170,15 @@ def github_request(method, url, payload=None):
     return json.loads(body) if body else None
 
 
-def upsert_comment(body):
-    """Update the review comment of the PR, or create it if there is none."""
+def upsert_comment(body, marker):
+    """Update the PR comment that has the marker, or create it if there is none."""
     base = f"https://api.github.com/repos/{os.environ['REPO']}"
     comments_url = f"{base}/issues/{os.environ['PR_NUMBER']}/comments"
     page = 1
     while True:
         comments = github_request("GET", f"{comments_url}?per_page=100&page={page}")
         for comment in comments:
-            if MARKER in (comment.get("body") or ""):
+            if marker in (comment.get("body") or ""):
                 github_request(
                     "PATCH",
                     f"{base}/issues/comments/{comment['id']}",
@@ -175,22 +204,24 @@ def main():
     diff = diff[:MAX_DIFF_CHARS]
     rules = read_file(RULES_FILE) or "(sem regras específicas)"
     model = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+    scope = get_scope()
+    print(f"Escopo da revisão: {scope} ({os.environ.get('REVIEW_RANGE', '')})")
 
     try:
-        result = review(diff, rules, truncated)
+        result = review(diff, rules, truncated, scope)
     except Exception as error:  # pylint: disable=broad-except
         print(f"::warning::Falha na revisão por IA: {error}")
         body = (
-            f"{MARKER}\n### ⚠️ Revisão por IA indisponível\n\n"
+            f"{MARKERS[scope]}\n### ⚠️ {scope_title(scope)} indisponível\n\n"
             f"Não foi possível revisar este push: `{type(error).__name__}`. "
             "Veja o log do job."
         )
     else:
-        body = format_comment(result, truncated, model)
+        body = format_comment(result, truncated, model, scope)
         print(json.dumps(result, ensure_ascii=False, indent=2))
 
     try:
-        upsert_comment(body)
+        upsert_comment(body, MARKERS[scope])
     except urllib.error.URLError as error:
         print(f"::warning::Não foi possível comentar no PR: {error}")
     return 0
