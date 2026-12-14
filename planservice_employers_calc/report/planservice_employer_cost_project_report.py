@@ -42,7 +42,9 @@ class PlanserviceEmployerCostProjectReport(models.Model):
     def init(self):
         """Fonte única para dashboards: previsto e real lado a lado.
 
-        Duas famílias de linhas, somáveis entre si:
+        Uma linha por obra, colaborador e dia, com o previsto, o real e o desvio
+        do dia. Os custos indiretos ficam numa linha sem colaborador, no dia 1 do
+        mês de competência. Os valores vêm de duas fontes:
         - previsto: por tarefa, responsável e dia. Projeto com linha de base
           (planejamento travado) usa só a linha de base gravada
           (planservice.employer.planned.cost); os demais usam o previsto ao vivo
@@ -51,7 +53,7 @@ class PlanserviceEmployerCostProjectReport(models.Model):
           mês (date_start a date_end; seg-sex, sem feriados do calendário do
           colaborador); os demais dias do período aparecem com valor zero. Sem
           dia útil no período, o valor é dividido pelos dias corridos;
-        - real: uma linha por lançamento de horas, vinda do relatório de custo.
+        - real: a soma dos lançamentos de horas do dia, do relatório de custo.
         O desvio de cada linha é previsto - real (positivo = gastou menos que o
         previsto), então a soma por obra, colaborador ou período dá o desvio
         correto. Valores na moeda da empresa (sem conversão).
@@ -180,29 +182,40 @@ class PlanserviceEmployerCostProjectReport(models.Model):
                     SELECT * FROM real_rows
                     UNION ALL
                     SELECT * FROM indirect_rows
+                ),
+                day_rows AS (
+                    -- previsto e real do mesmo dia na mesma linha
+                    SELECT
+                        project_id,
+                        employee_id,
+                        date,
+                        SUM(unit_amount) AS unit_amount,
+                        SUM(planned_cost) AS planned_cost,
+                        SUM(real_cost) AS real_cost
+                    FROM all_rows
+                    GROUP BY project_id, employee_id, date
                 )
                 SELECT
                     ROW_NUMBER() OVER (
-                        ORDER BY ar.project_id, ar.employee_id, ar.date,
-                            ar.planned_cost, ar.real_cost
+                        ORDER BY dr.project_id, dr.employee_id, dr.date
                     ) AS id,
-                    ar.project_id AS project_id,
-                    ar.project_id AS project_key,
-                    ar.employee_id AS employee_id,
-                    ar.date AS date,
+                    dr.project_id AS project_id,
+                    dr.project_id AS project_key,
+                    dr.employee_id AS employee_id,
+                    dr.date AS date,
                     rc.id AS company_id,
                     rc.currency_id AS currency_id,
-                    ar.unit_amount AS unit_amount,
-                    ar.planned_cost AS planned_cost,
-                    ar.real_cost AS real_cost,
-                    ar.planned_cost - ar.real_cost AS cost_deviation,
+                    dr.unit_amount AS unit_amount,
+                    dr.planned_cost AS planned_cost,
+                    dr.real_cost AS real_cost,
+                    dr.planned_cost - dr.real_cost AS cost_deviation,
                     CASE
-                        WHEN ar.employee_id IS NULL THEN 'Indirect costs'
+                        WHEN dr.employee_id IS NULL THEN 'Indirect costs'
                         ELSE emp.name
                     END AS team_label
-                FROM all_rows ar
-                JOIN project_project p ON p.id = ar.project_id
-                LEFT JOIN hr_employee emp ON emp.id = ar.employee_id
+                FROM day_rows dr
+                JOIN project_project p ON p.id = dr.project_id
+                LEFT JOIN hr_employee emp ON emp.id = dr.employee_id
                 LEFT JOIN res_company rc
                     ON rc.id = COALESCE(
                         p.company_id, (SELECT MIN(id) FROM res_company)
