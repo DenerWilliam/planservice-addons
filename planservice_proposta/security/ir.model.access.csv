@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_planservice_proposta_user,planservice.proposta user,model_planservice_proposta,base.group_user,1,1,1,0
+access_planservice_proposta_line_user,planservice.proposta.line user,model_planservice_proposta_line,base.group_user,1,1,1,1
